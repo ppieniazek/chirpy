@@ -18,3 +18,5 @@ sql:
               import: "uuid"
               type: "UUID"
               pointer: true
+          - column: "users.hashed_password"
+            go_struct_tag: 'json:"-"'

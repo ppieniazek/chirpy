@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json/v2"
 	"net/http"
+	"time"
 
 	"github.com/ppieniazek/chirpy/internal/auth"
 	"github.com/ppieniazek/chirpy/internal/database"
@@ -58,18 +59,36 @@ func (cfg *apiConfig) userLoginHandler(w http.ResponseWriter, r *http.Request) {
 
 	user, err := cfg.db.GetUserByEmail(r.Context(), userParams.Email)
 	if err != nil {
-		respondUnauthorized(w, err)
+		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password", err)
 		return
 	}
 	match, err := auth.CheckPasswordHash(userParams.Password, user.HashedPassword)
 	if err != nil || !match {
-		respondUnauthorized(w, err)
+		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password", err)
 		return
 	}
 
-	respondWithJSON(w, http.StatusOK, user)
-}
+	token, err := auth.MakeJWT(user.ID, cfg.jwtSecret, auth.AccessTokenExpiration)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Couldn't create token", err)
+		return
+	}
 
-func respondUnauthorized(w http.ResponseWriter, err error) {
-	respondWithError(w, http.StatusUnauthorized, "Incorrect email or password", err)
+	refreshToken := auth.MakeRefreshToken()
+	if err := cfg.db.CreateRefreshToken(r.Context(), database.CreateRefreshTokenParams{
+		Token:     refreshToken,
+		UserID:    user.ID,
+		ExpiresAt: time.Now().UTC().Add(auth.RefreshTokenExpiration),
+	}); err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Couldn't store refresh token in database", err)
+		return
+	}
+
+	type loginResponse struct {
+		database.User
+		Token        string `json:"token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+
+	respondWithJSON(w, http.StatusOK, loginResponse{User: user, Token: token, RefreshToken: refreshToken})
 }

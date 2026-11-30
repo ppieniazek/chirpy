@@ -8,6 +8,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/ppieniazek/chirpy/internal/auth"
 	"github.com/ppieniazek/chirpy/internal/database"
 )
 
@@ -19,13 +20,25 @@ func (cfg *apiConfig) createChirpHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if chirpParams.Body == "" {
-		respondWithError(w, http.StatusBadRequest, "Invalid payload ('body' or 'user_id' missing)", nil)
+		respondWithError(w, http.StatusBadRequest, "Invalid payload ('body' missing)", nil)
 		return
 	}
 	if len(chirpParams.Body) > 140 {
 		respondWithError(w, http.StatusBadRequest, "Chirp is too long (140 characters limit)", nil)
 		return
 	}
+
+	token, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+	jwtID, err := auth.ValidateJWT(token, cfg.jwtSecret)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, err.Error(), err)
+		return
+	}
+	chirpParams.UserID = jwtID
 
 	bodyWords := strings.Split(chirpParams.Body, " ")
 	for i, word := range bodyWords {

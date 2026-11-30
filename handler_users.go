@@ -92,3 +92,30 @@ func (cfg *apiConfig) userLoginHandler(w http.ResponseWriter, r *http.Request) {
 
 	respondWithJSON(w, http.StatusOK, loginResponse{User: user, Token: token, RefreshToken: refreshToken})
 }
+
+func (cfg *apiConfig) updateUserHandler(w http.ResponseWriter, r *http.Request) {
+	tokenString, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, err.Error(), err)
+		return
+	}
+
+	var updateUserParams database.UpdateUserParams
+	if err := json.UnmarshalRead(r.Body, &updateUserParams); err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Couldn't decode parameters", err)
+		return
+	}
+
+	updateUserParams.ID, err = auth.ValidateJWT(tokenString, cfg.jwtSecret)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, err.Error(), err)
+		return
+	}
+	updatedUser, err := cfg.db.UpdateUser(r.Context(), updateUserParams)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Couldn't update the user", err)
+		return
+	}
+
+	respondWithJSON(w, http.StatusOK, updatedUser)
+}

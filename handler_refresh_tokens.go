@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"net/http"
 	"time"
 
@@ -11,10 +10,9 @@ import (
 func (cfg *apiConfig) refreshHandler(w http.ResponseWriter, r *http.Request) {
 	tokenString, err := auth.GetBearerToken(r.Header)
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error(), err)
+		respondWithError(w, http.StatusUnauthorized, err.Error(), err)
 		return
 	}
-	log.Println(tokenString)
 	refreshToken, err := cfg.db.GetRefreshToken(r.Context(), tokenString)
 	if err != nil {
 		respondWithError(w, http.StatusUnauthorized, "Couldn't get refresh token", err)
@@ -39,7 +37,7 @@ func (cfg *apiConfig) refreshHandler(w http.ResponseWriter, r *http.Request) {
 func (cfg *apiConfig) revokeHandler(w http.ResponseWriter, r *http.Request) {
 	tokenString, err := auth.GetBearerToken(r.Header)
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error(), err)
+		respondWithError(w, http.StatusUnauthorized, err.Error(), err)
 		return
 	}
 	if err := cfg.db.RevokeRefreshToken(r.Context(), tokenString); err != nil {

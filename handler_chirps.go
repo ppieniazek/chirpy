@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"sort"
 	"strings"
 	"uuid"
 
@@ -58,11 +59,43 @@ func (cfg *apiConfig) createChirpHandler(w http.ResponseWriter, r *http.Request)
 	respondWithJSON(w, http.StatusCreated, chirp)
 }
 
-func (cfg *apiConfig) listChirpsHandler(w http.ResponseWriter, r *http.Request) {
-	chirps, err := cfg.db.ListChirps(r.Context())
+func authorIDFromRequest(r *http.Request) (uuid.UUID, error) {
+	authorIDString := r.URL.Query().Get("author_id")
+	if authorIDString == "" {
+		return uuid.Nil(), nil
+	}
+	authorID, err := uuid.Parse(authorIDString)
 	if err != nil {
+		return uuid.Nil(), err
+	}
+	return authorID, nil
+}
+
+func (cfg *apiConfig) listChirpsHandler(w http.ResponseWriter, r *http.Request) {
+	authorID, err := authorIDFromRequest(r)
+	sortDesc := r.URL.Query().Get("sort") == "desc"
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Invalid author ID", err)
+		return
+	}
+
+	var chirps []database.Chirp
+	if authorID != uuid.Nil() {
+		chirps, err = cfg.db.ListChirpsByAuthorID(r.Context(), authorID)
+	} else {
+		chirps, err = cfg.db.ListChirps(r.Context())
+	}
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			respondWithError(w, http.StatusNotFound, "Didn't find any chirps", err)
+			return
+		}
 		respondWithError(w, http.StatusInternalServerError, "Couldn't get the chirps from the database", err)
 		return
+	}
+
+	if sortDesc {
+		sort.Slice(chirps, func(i, j int) bool { return chirps[i].CreatedAt.After(chirps[j].CreatedAt) })
 	}
 
 	respondWithJSON(w, http.StatusOK, chirps)

@@ -17,6 +17,7 @@ type apiConfig struct {
 	db             *database.Queries
 	platform       string
 	jwtSecret      string
+	polkaKey       string
 }
 
 func main() {
@@ -25,25 +26,8 @@ func main() {
 		port         = "8080"
 	)
 
-	godotenv.Load()
-	dbURL := os.Getenv("DB_URL")
-	if dbURL == "" {
-		log.Fatal("DB_URL must be set")
-	}
-	platform := os.Getenv("PLATFORM")
-	if platform == "" {
-		log.Fatal("PLATFORM must be set")
-	}
-	tokenSecret := os.Getenv("TOKEN_SECRET")
-	if tokenSecret == "" {
-		log.Fatal("TOKEN_SECRET must be set")
-	}
-
-	dbConn, err := sql.Open("postgres", dbURL)
-	if err != nil {
-		log.Fatalf("Couldn't connect to database: %v", err)
-	}
-	apiCfg := apiConfig{db: database.New(dbConn), platform: platform}
+	apiCfg, dbConn := cfgSetup()
+	defer dbConn.Close()
 
 	rootFileServerHandler := http.StripPrefix("/app", http.FileServer(http.Dir(filepathRoot)))
 	mux := http.NewServeMux()
@@ -69,6 +53,8 @@ func main() {
 	mux.HandleFunc("POST /api/refresh", apiCfg.refreshHandler)
 	mux.HandleFunc("POST /api/revoke", apiCfg.revokeHandler)
 
+	mux.HandleFunc("POST /api/polka/webhooks", apiCfg.polkaWebhooksHandler)
+
 	s := &http.Server{
 		Handler: mux,
 		Addr:    ":" + port,
@@ -76,4 +62,33 @@ func main() {
 
 	log.Printf("Serving on port: %s\n", port)
 	log.Fatal(s.ListenAndServe())
+}
+
+func cfgSetup() (*apiConfig, *sql.DB) {
+	godotenv.Load()
+	envVars := map[string]string{
+		"DB_URL":       "",
+		"PLATFORM":     "",
+		"TOKEN_SECRET": "",
+		"POLKA_KEY":    "",
+	}
+	for key := range envVars {
+		if val, exists := os.LookupEnv(key); exists && val != "" {
+			envVars[key] = val
+		} else {
+			log.Fatalf("%q must be set", key)
+		}
+	}
+
+	dbConn, err := sql.Open("postgres", envVars["DB_URL"])
+	if err != nil {
+		log.Fatalf("Couldn't connect to database: %v", err)
+	}
+
+	return &apiConfig{
+		db:        database.New(dbConn),
+		platform:  envVars["PLATFORM"],
+		jwtSecret: envVars["TOKEN_SECRET"],
+		polkaKey:  envVars["POLKA_KEY"],
+	}, dbConn
 }

@@ -17,3 +17,9 @@ SET updated_at = now(),
     email = $3
 WHERE id = $1
 RETURNING *;
+
+-- name: UpgradeUser :exec
+UPDATE users
+SET is_chirpy_red = TRUE,
+    updated_at = now()
+WHERE id = $1;
